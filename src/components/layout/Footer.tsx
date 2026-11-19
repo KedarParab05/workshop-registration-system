@@ -223,21 +223,35 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAuth, onOpenRoleSelector }
           </div>
         </div>
 
-        {/* Giant Oversized Brand Typography Section */}
-        <div className="py-8 sm:py-12 border-t-2 border-white/10 w-full overflow-hidden select-none">
+        {/* Giant Oversized Brand Typography Section with Pink-to-Orange Hover */}
+        <div className="py-8 sm:py-12 border-t-2 border-white/10 w-full overflow-hidden select-none group cursor-pointer">
           <div className="w-full flex flex-col items-center justify-center text-center">
-            {/* Tagline */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 mb-3 sm:mb-5">
-              <span className="w-2 h-2 rounded-full bg-[#F4511E] animate-pulse" />
-              <p className="text-[11px] sm:text-xs md:text-sm font-heading font-black tracking-[0.25em] sm:tracking-[0.35em] uppercase text-[#F4511E]">
+            {/* Tagline Pill */}
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 mb-3 sm:mb-5 group-hover:border-[#FF6584]/50 group-hover:bg-white/10 transition-all duration-300">
+              <span className="w-2 h-2 rounded-full bg-[#F4511E] group-hover:bg-[#FF6584] animate-pulse transition-colors" />
+              <p className="text-[11px] sm:text-xs md:text-sm font-heading font-black tracking-[0.25em] sm:tracking-[0.35em] uppercase text-[#F4511E] group-hover:text-[#FF8DA1] transition-colors">
                 LEARN. BUILD. GROW.
               </p>
             </div>
-            {/* Massive Responsive Wordmark */}
-            <div className="w-full overflow-hidden flex justify-center">
-              <h1 className="w-full text-center font-heading font-black tracking-tighter leading-none text-white text-6xl sm:text-8xl md:text-9xl lg:text-[11rem] xl:text-[13rem] 2xl:text-[14.5rem] select-none hover:text-[#FFF5E9] transition-colors">
-                KAUSHALYA
-              </h1>
+
+            {/* Massive Responsive Wordmark with Fluid Pink-to-Orange Hover */}
+            <div className="w-full overflow-hidden flex justify-center py-2 px-2">
+              <div className="relative w-full text-center">
+                {/* Background Layer: Radiant Pink to Vibrant Orange Gradient with Glow */}
+                <h1
+                  className="w-full text-center font-heading font-black tracking-tighter leading-none bg-gradient-to-r from-[#FF6584] via-[#FF8E53] to-[#F4511E] bg-clip-text text-transparent text-6xl sm:text-8xl md:text-9xl lg:text-[11rem] xl:text-[13rem] 2xl:text-[14.5rem] select-none filter drop-shadow-[0_0_40px_rgba(244,81,30,0.45)] drop-shadow-[0_0_20px_rgba(255,101,132,0.35)]"
+                  aria-hidden="true"
+                >
+                  KAUSHALYA
+                </h1>
+
+                {/* Foreground Layer: Crisp White (smoothly fades out on hover to reveal pink-to-orange) */}
+                <h1
+                  className="absolute inset-0 w-full text-center font-heading font-black tracking-tighter leading-none text-white text-6xl sm:text-8xl md:text-9xl lg:text-[11rem] xl:text-[13rem] 2xl:text-[14.5rem] select-none transition-opacity duration-500 ease-out group-hover:opacity-0"
+                >
+                  KAUSHALYA
+                </h1>
+              </div>
             </div>
           </div>
         </div>
