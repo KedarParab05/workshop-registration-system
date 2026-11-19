@@ -1,0 +1,74 @@
+#!/bin/sh
+
+# ==============================================================================
+# Kaushalya Repository Protection & Push Security Guard
+# Repository: https://github.com/omkar-103/kaushalya
+# Owner: Omkar Parelkar (omkar-103)
+# ==============================================================================
+
+remote_name="$1"
+remote_url="$2"
+
+# 1. Strict Target Repository Verification
+# Only allow pushing to omkar-103/kaushalya (HTTPS or SSH)
+case "$remote_url" in
+    *omkar-103/kaushalya*|*omkar-103/kaushalya.git*)
+        # Authorized destination
+        ;;
+    *)
+        echo ""
+        echo "================================================================================"
+        echo "⛔ [ACCESS DENIED] UNAUTHORIZED TARGET REPOSITORY DETECTED!"
+        echo "================================================================================"
+        echo "Target URL: $remote_url"
+        echo ""
+        echo "Security Policy:"
+        echo "  Pushing this codebase to any repository other than:"
+        echo "  https://github.com/omkar-103/kaushalya.git"
+        echo "  is strictly blocked."
+        echo ""
+        echo "To reset your remote:"
+        echo "  git remote set-url origin https://github.com/omkar-103/kaushalya.git"
+        echo "================================================================================"
+        echo ""
+        exit 1
+        ;;
+esac
+
+# 2. Inspect pushed branches from standard input
+# Stdin format: <local_ref> <local_sha> <remote_ref> <remote_sha>
+while read local_ref local_sha remote_ref remote_sha
+do
+    # Check if target branch is 'main'
+    if [ "$remote_ref" = "refs/heads/main" ]; then
+        # Check if user is Omkar (repository owner)
+        git_user=$(git config user.name 2>/dev/null)
+        git_email=$(git config user.email 2>/dev/null)
+
+        # Allow Omkar to push to main, or allow if BYPASS_MAIN_GUARD=1
+        if [ "$git_user" = "omkar-103" ] || [ "$git_email" = "142158418+omkar-103@users.noreply.github.com" ] || [ "$BYPASS_MAIN_GUARD" = "1" ]; then
+            # Owner verified, allow push
+            echo "✓ Verified repository owner ($git_user). Push to main approved."
+        else
+            echo ""
+            echo "================================================================================"
+            echo "🛡️  [PROTECTION GUARD] DIRECT PUSH TO 'main' IS BLOCKED FOR TEAM MEMBERS"
+            echo "================================================================================"
+            echo "All changes must be submitted via a Feature / Review Branch so Omkar can verify"
+            echo "and approve your changes before merging into production."
+            echo ""
+            echo "Quick 1-Click Submission:"
+            echo "  Double-click:  scripts\\submit-changes.bat"
+            echo ""
+            echo "Or via terminal:"
+            echo "  1. Create a review branch:  git checkout -b team/my-updates"
+            echo "  2. Push review branch:      git push origin team/my-updates"
+            echo "  3. Open Pull Request:       https://github.com/omkar-103/kaushalya/pulls"
+            echo "================================================================================"
+            echo ""
+            exit 1
+        fi
+    fi
+done
+
+exit 0
