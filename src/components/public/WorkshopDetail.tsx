@@ -92,6 +92,7 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
     : null;
 
   const registrationCheck = canRegister(workshop, currentUser, registrations);
+  const isPaid = workshop.pricingType === 'PAID' && (workshop.price ?? 0) > 0;
 
   const destinationQuery = encodeURIComponent(
     workshop.venueAddress || `${workshop.venue}`
@@ -183,7 +184,7 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
                 {workshop.category}
               </span>
               <span className="px-3 py-1 rounded-md text-xs font-mono font-bold bg-[#F4511E] text-white border border-[#101D32]">
-                {workshop.pricingType === 'PAID' ? `₹${workshop.price}` : '100% FREE'}
+                {isPaid ? `₹${workshop.price}` : '100% FREE'}
               </span>
               <span className="text-xs text-[#101D32]/80 font-sans">
                 Organized by <strong className="text-[#101410] font-semibold">{workshop.organizerNameSnapshot}</strong>
@@ -268,20 +269,20 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
           <div className="bg-white p-6 rounded-2xl border-2 border-[#101D32] shadow-[4px_4px_0px_0px_#101D32] space-y-5">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-heading font-extrabold uppercase tracking-wider bg-[#FFD6B0] border border-[#101D32] text-[#101D32]">
-                {workshop.pricingType === 'PAID' ? (
+                {isPaid ? (
                   <CreditCard className="w-3.5 h-3.5 text-[#F4511E]" />
                 ) : (
                   <Tag className="w-3.5 h-3.5 text-[#F4511E]" />
                 )}
                 <span>
-                  {workshop.pricingType === 'PAID' ? `₹${workshop.price} • Paid Workshop` : '100% Free Admission'}
+                  {isPaid ? `₹${workshop.price} • Paid Workshop` : '100% Free Admission'}
                 </span>
               </div>
               <h3 className="text-lg font-heading font-extrabold text-[#101410]">
-                {workshop.pricingType === 'PAID' ? 'Register & Pay' : 'Reserve Your Seat'}
+                {isPaid ? 'Register & Pay' : 'Reserve Your Seat'}
               </h3>
               <p className="text-xs text-[#101D32]/80">
-                {workshop.pricingType === 'PAID'
+                {isPaid
                   ? 'Secure checkout powered by Razorpay. Verified digital QR pass generated immediately upon payment confirmation.'
                   : 'Zero tuition, zero card requirements. Verified digital pass issued upon registration.'}
               </p>
@@ -330,10 +331,14 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
                   onClick={onOpenAuth}
                   className="w-full py-3.5 bg-[#F4511E] hover:bg-[#E84316] text-white font-heading font-extrabold text-xs rounded-lg border-2 border-[#101D32] shadow-[4px_4px_0px_0px_#101D32] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[2px_2px_0px_0px_#101D32] active:translate-x-[4px] active:translate-y-[4px] active:shadow-none transition-all cursor-pointer"
                 >
-                  Sign In to Register &amp; Pay (₹{workshop.price || 199})
+                  {isPaid
+                    ? `Sign In to Register & Pay (₹${workshop.price})`
+                    : 'Sign In to Reserve Free Seat'}
                 </button>
                 <p className="text-[11px] text-center text-[#101D32]/70 font-medium">
-                  Instant access for verified academic accounts.
+                  {isPaid
+                    ? 'Secure checkout powered by Razorpay.'
+                    : '100% Free academic registration · Instant digital QR pass.'}
                 </p>
               </div>
             ) : registrationCheck.allowed ? (
@@ -343,10 +348,12 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
                   disabled={isRegistering}
                   className="w-full py-3.5 bg-[#F4511E] hover:bg-[#E84316] text-white font-heading font-extrabold text-xs rounded-lg border-2 border-[#101D32] shadow-[4px_4px_0px_0px_#101D32] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[2px_2px_0px_0px_#101D32] active:translate-x-[4px] active:translate-y-[4px] active:shadow-none transition-all disabled:opacity-60 cursor-pointer"
                 >
-                  Pay ₹{workshop.price || 199} with Razorpay
+                  {isPaid ? `Pay ₹${workshop.price} with Razorpay` : 'Reserve Free Seat Now'}
                 </button>
                 <p className="text-[11px] text-center text-[#101D32]/70 font-medium">
-                  Secured with encrypted Razorpay instant checkout.
+                  {isPaid
+                    ? 'Secured with encrypted Razorpay instant checkout.'
+                    : '100% Free academic registration · Instant digital QR pass.'}
                 </p>
               </div>
             ) : (
@@ -424,10 +431,10 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
             >
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-heading font-extrabold uppercase tracking-wider bg-[#FFD6B0] border border-[#101D32] text-[#101D32]">
-                  {workshop.pricingType === 'PAID' ? `Paid Registration • ₹${workshop.price}` : 'Free Enrollment'}
+                  {isPaid ? `Paid Registration • ₹${workshop.price}` : 'Free Registration'}
                 </div>
                 <h3 className="text-lg font-heading font-extrabold text-[#101410]">
-                  {workshop.pricingType === 'PAID' ? 'Review Order & Pay' : 'Confirm Workshop Registration'}
+                  {isPaid ? 'Review Order & Pay' : 'Confirm Workshop Registration'}
                 </h3>
                 <p className="text-xs text-[#101D32]/80">
                   You are reserving a seat for <strong className="text-[#101410]">{workshop.title}</strong>.
@@ -445,11 +452,11 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
                 </div>
               </div>
 
-              {workshop.pricingType === 'PAID' ? (
+              {isPaid ? (
                 <div className="bg-white p-3.5 rounded-xl border-2 border-[#101D32] text-xs space-y-2">
                   <div className="flex justify-between items-center text-[#101D32]/80">
                     <span>Workshop Tuition:</span>
-                    <span className="font-bold text-[#101410]">₹{workshop.price || 199}</span>
+                    <span className="font-bold text-[#101410]">₹{workshop.price}</span>
                   </div>
                   <div className="flex justify-between items-center text-[#101D32]/80">
                     <span>Platform Service Fee:</span>
@@ -457,7 +464,7 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
                   </div>
                   <div className="pt-2 border-t-2 border-[#101D32]/10 flex justify-between items-center text-xs font-bold text-[#101410]">
                     <span>Total Payable:</span>
-                    <span className="text-base text-[#F4511E] font-mono">₹{workshop.price || 199}</span>
+                    <span className="text-base text-[#F4511E] font-mono">₹{workshop.price}</span>
                   </div>
                   <div className="text-[10px] text-[#101D32]/70 pt-0.5">
                     Payment Gateway: Razorpay Secure Checkout
@@ -503,9 +510,9 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
                 >
                   {isRegistering
                     ? 'Processing...'
-                    : workshop.pricingType === 'PAID'
+                    : isPaid
                     ? `Proceed to Pay ₹${workshop.price} with Razorpay`
-                    : 'Complete Registration'}
+                    : 'Confirm Free Registration'}
                 </button>
               </div>
             </motion.div>

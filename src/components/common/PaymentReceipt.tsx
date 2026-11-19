@@ -412,7 +412,7 @@ export const PaymentReceipt: React.FC<PaymentReceiptProps> = ({
                 {/* Peach Highlight Bar */}
                 <div className="mt-2 p-2.5 bg-[#FFD6B0] border-2 border-[#101D32] rounded-lg flex items-center justify-between font-heading font-black text-sm text-[#101D32]">
                   <span>Total Paid</span>
-                  <span>₹${registration.amount}.00</span>
+                  <span>₹{registration.amount}.00</span>
                 </div>
               </div>
             </div>

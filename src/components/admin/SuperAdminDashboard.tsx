@@ -510,7 +510,7 @@ export const SuperAdminDashboard: React.FC = () => {
                   </p>
                   <div className="text-[11px] text-[#101D32]/80 space-y-1">
                     <div>Organizer: <strong className="text-[#101410]">{ws.organizerNameSnapshot}</strong></div>
-                    <div>Capacity: <strong className="text-[#101410]">{ws.capacity} seats</strong> (₹{ws.price || 0})</div>
+                    <div>Capacity: <strong className="text-[#101410]">{ws.capacity} seats</strong> ({ws.pricingType === 'PAID' && (ws.price ?? 0) > 0 ? `₹${ws.price}` : 'FREE'})</div>
                   </div>
                 </div>
 
