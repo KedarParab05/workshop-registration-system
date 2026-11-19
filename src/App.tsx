@@ -15,6 +15,7 @@ import { ContactPage } from './components/public/ContactPage';
 import { AuthModal } from './components/auth/AuthModal';
 import { RoleSelectorModal } from './components/common/RoleSelectorModal';
 import { ProfileModal } from './components/common/ProfileModal';
+import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { ParticipantDashboard } from './components/participant/ParticipantDashboard';
 import { MyRegistrations } from './components/participant/MyRegistrations';
 import { OrganizerDashboard } from './components/organizer/OrganizerDashboard';
@@ -45,16 +46,76 @@ const MainContent: React.FC = () => {
       case 'workshop-detail':
         return <WorkshopDetail onOpenAuth={() => { setAuthInitialRole(undefined); setAuthModalOpen(true); }} />;
       case 'participant-dashboard':
-        return currentUser?.role === 'ORGANIZER' ? <OrganizerDashboard /> : <ParticipantDashboard />;
+        return (
+          <ProtectedRoute
+            allowedRoles={['PARTICIPANT', 'ORGANIZER', 'SUPER_ADMIN']}
+            workspaceName="Student Desk"
+            requiredRoleForAuth="PARTICIPANT"
+            onOpenAuth={(role) => {
+              setAuthInitialRole(role || 'PARTICIPANT');
+              setAuthModalOpen(true);
+            }}
+          >
+            {currentUser?.role === 'ORGANIZER' ? <OrganizerDashboard /> : <ParticipantDashboard />}
+          </ProtectedRoute>
+        );
       case 'my-registrations':
-        return currentUser?.role === 'ORGANIZER' ? <OrganizerDashboard /> : <MyRegistrations />;
+        return (
+          <ProtectedRoute
+            allowedRoles={['PARTICIPANT', 'ORGANIZER', 'SUPER_ADMIN']}
+            workspaceName="My Passes"
+            requiredRoleForAuth="PARTICIPANT"
+            onOpenAuth={(role) => {
+              setAuthInitialRole(role || 'PARTICIPANT');
+              setAuthModalOpen(true);
+            }}
+          >
+            {currentUser?.role === 'ORGANIZER' ? <OrganizerDashboard /> : <MyRegistrations />}
+          </ProtectedRoute>
+        );
       case 'organizer-dashboard':
       case 'organizer-workshops':
-        return currentUser?.role === 'PARTICIPANT' ? <ParticipantDashboard /> : <OrganizerDashboard />;
+        return (
+          <ProtectedRoute
+            allowedRoles={['ORGANIZER', 'SUPER_ADMIN']}
+            workspaceName="Faculty Organizer Studio"
+            requiredRoleForAuth="ORGANIZER"
+            onOpenAuth={(role) => {
+              setAuthInitialRole(role || 'ORGANIZER');
+              setAuthModalOpen(true);
+            }}
+          >
+            <OrganizerDashboard />
+          </ProtectedRoute>
+        );
       case 'organizer-registrations':
-        return currentUser?.role === 'PARTICIPANT' ? <MyRegistrations /> : <WorkshopRegistrations />;
+        return (
+          <ProtectedRoute
+            allowedRoles={['ORGANIZER', 'SUPER_ADMIN']}
+            workspaceName="Workshop Attendee Rosters"
+            requiredRoleForAuth="ORGANIZER"
+            onOpenAuth={(role) => {
+              setAuthInitialRole(role || 'ORGANIZER');
+              setAuthModalOpen(true);
+            }}
+          >
+            <WorkshopRegistrations />
+          </ProtectedRoute>
+        );
       case 'admin-dashboard':
-        return <SuperAdminDashboard />;
+        return (
+          <ProtectedRoute
+            allowedRoles={['SUPER_ADMIN']}
+            workspaceName="Super Administrator Console"
+            requiredRoleForAuth="ORGANIZER"
+            onOpenAuth={(role) => {
+              setAuthInitialRole(role || 'ORGANIZER');
+              setAuthModalOpen(true);
+            }}
+          >
+            <SuperAdminDashboard />
+          </ProtectedRoute>
+        );
       case 'volunteer-portal':
         return <VolunteerGatePortal />;
       case 'our-story':

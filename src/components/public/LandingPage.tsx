@@ -34,7 +34,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenAuth,
   onOpenRoleSelector,
 }) => {
-  const { navigateTo, switchRoleQuickly } = useApp();
+  const { navigateTo, currentUser } = useApp();
 
   // FAQ Accordion active index
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
@@ -463,8 +463,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <button
                 onClick={() => {
-                  switchRoleQuickly('ORGANIZER');
-                  navigateTo('organizer-dashboard');
+                  if (currentUser?.role === 'ORGANIZER' || currentUser?.role === 'SUPER_ADMIN') {
+                    navigateTo('organizer-dashboard');
+                  } else {
+                    onOpenAuth();
+                  }
                 }}
                 className="w-full py-3 bg-white hover:bg-[#FFF5E9] text-[#101D32] font-heading font-extrabold text-xs rounded-xl neo-btn flex items-center justify-center gap-2 cursor-pointer shadow-[2px_2px_0px_0px_#101D32]"
               >
