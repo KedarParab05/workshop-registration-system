@@ -13,6 +13,8 @@ import { WorkshopDetail } from './components/public/WorkshopDetail';
 import { OurStoryPage } from './components/public/OurStoryPage';
 import { ContactPage } from './components/public/ContactPage';
 import { AuthModal } from './components/auth/AuthModal';
+import { AdminAuthModal } from './components/auth/AdminAuthModal';
+import { ResetPasswordModal } from './components/auth/ResetPasswordModal';
 import { RoleSelectorModal } from './components/common/RoleSelectorModal';
 import { ProfileModal } from './components/common/ProfileModal';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
@@ -28,9 +30,31 @@ import { motion, AnimatePresence } from 'motion/react';
 const MainContent: React.FC = () => {
   const { currentUser, currentVolunteer, activePage, alerts, dismissAlert } = useApp();
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [authInitialRole, setAuthInitialRole] = useState<'PARTICIPANT' | 'ORGANIZER' | 'VOLUNTEER' | undefined>(undefined);
+  const [authInitialEmail, setAuthInitialEmail] = useState<string | undefined>(undefined);
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+
+  // Password Reset from Email Link
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [resetEmail, setResetEmail] = useState('');
+
+  useEffect(() => {
+    // Check for ?resetToken=...&email=... in URL (email verification link)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('resetToken') || params.get('token');
+      const email = params.get('email');
+
+      if (token) {
+        setResetToken(token);
+        setResetEmail(email || '');
+        setResetModalOpen(true);
+      }
+    } catch {}
+  }, []);
 
   const renderCurrentPage = () => {
     switch (activePage) {
@@ -136,6 +160,7 @@ const MainContent: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-[#FFF5E9] font-sans text-[#101D32] selection:bg-[#FFD6B0] selection:text-[#101D32] transition-colors duration-200 w-full max-w-full overflow-x-clip relative">
       <Navbar
         onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAdminAuth={() => setAdminModalOpen(true)}
         onOpenRoleSelector={() => setRoleModalOpen(true)}
         onOpenProfile={() => setProfileModalOpen(true)}
       />
@@ -182,7 +207,31 @@ const MainContent: React.FC = () => {
         onOpenRoleSelector={() => setRoleModalOpen(true)}
       />
 
-      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} initialRole={authInitialRole} />
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        initialRole={authInitialRole}
+        initialEmail={authInitialEmail}
+      />
+      <AdminAuthModal
+        isOpen={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+      />
+      <ResetPasswordModal
+        isOpen={resetModalOpen}
+        token={resetToken}
+        email={resetEmail}
+        onClose={() => {
+          setResetModalOpen(false);
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }}
+        onSuccess={(email) => {
+          setResetModalOpen(false);
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setAuthInitialEmail(email);
+          setAuthModalOpen(true);
+        }}
+      />
       <RoleSelectorModal
         isOpen={roleModalOpen}
         onClose={() => setRoleModalOpen(false)}

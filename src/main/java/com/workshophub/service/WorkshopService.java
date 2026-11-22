@@ -120,11 +120,10 @@ public class WorkshopService {
                 + " because " + confirmedAttendees + " participants have already registered.");
         }
 
-        // Pricing policy: If attendees exist, keep pricing type stable
-        if (confirmedAttendees > 0) {
-            if (existing.getPricingType() != updatedData.getPricingType()) {
-                updatedData.setPricingType(existing.getPricingType());
-            }
+        // Pricing policy: If organizer sets workshop to FREE, ensure price is 0.0
+        if (updatedData.getPricingType() == PricingType.FREE || (updatedData.getPrice() != null && updatedData.getPrice() == 0.0)) {
+            updatedData.setPricingType(PricingType.FREE);
+            updatedData.setPrice(0.0);
         }
 
         existing.setTitle(updatedData.getTitle());
