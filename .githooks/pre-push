@@ -10,9 +10,9 @@ remote_name="$1"
 remote_url="$2"
 
 # 1. Strict Target Repository Verification
-# Only allow pushing to omkar-103/kaushalya (HTTPS or SSH)
+# Allow pushing to official repositories: omkar-103/kaushalya and KedarParab05/workshop-registration-system
 case "$remote_url" in
-    *omkar-103/kaushalya*|*omkar-103/kaushalya.git*)
+    *omkar-103/kaushalya*|*omkar-103/kaushalya.git*|*KedarParab05/workshop-registration-system*)
         # Authorized destination
         ;;
     *)
