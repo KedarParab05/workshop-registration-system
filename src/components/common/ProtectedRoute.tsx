@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
 import { Lock, ShieldAlert, ArrowRight, LogIn, Compass, Home } from 'lucide-react';
@@ -19,11 +19,15 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   requiredRoleForAuth,
 }) => {
   const { currentUser, navigateTo, logoutUser } = useApp();
+  const hasPromptedRef = useRef(false);
 
-  // If unauthenticated, trigger the AuthModal once automatically
+  // If unauthenticated, trigger the AuthModal once automatically (so closing it works cleanly)
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser && !hasPromptedRef.current) {
+      hasPromptedRef.current = true;
       onOpenAuth(requiredRoleForAuth);
+    } else if (currentUser) {
+      hasPromptedRef.current = false;
     }
   }, [currentUser, onOpenAuth, requiredRoleForAuth]);
 

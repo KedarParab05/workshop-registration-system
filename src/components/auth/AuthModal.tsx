@@ -169,37 +169,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const cleanEmail = email.trim().toLowerCase();
 
-      // Super Admin credentials authentication
-      if (
-        cleanEmail === 'admin@workshophub.edu' &&
-        (password === 'Admin@Kaushalya2026' || password === 'DevAdminPass2026!')
-      ) {
-        const adminUser = users.find((u) => u.role === 'SUPER_ADMIN') || {
-          id: 'admin-001',
-          fullName: 'System Administrator',
-          email: 'admin@workshophub.edu',
-          role: 'SUPER_ADMIN' as const,
-          accountStatus: 'ACTIVE' as const,
-          department: 'Academic Computing Services',
-        };
-        applyBackendUser(adminUser);
-        showAlert('Welcome to Super Admin Dashboard, System Administrator!', 'success');
-        onClose();
-        return;
-      }
-
-      // Check if user recently updated their password via reset link
-      const savedPass = localStorage.getItem(`wh_pass_${cleanEmail}`);
-      if (savedPass && savedPass === password) {
-        const matched = users.find((u) => u.email?.toLowerCase() === cleanEmail);
-        if (matched) {
-          applyBackendUser(matched);
-          showAlert(`Welcome back, ${matched.fullName}!`, 'success');
-          onClose();
-          return;
-        }
-      }
-
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: cleanEmail, password }),
