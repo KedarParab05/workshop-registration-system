@@ -51,7 +51,6 @@ export interface Workshop {
   category: string;
   bannerImageUrl: string;
   bannerImagePublicId?: string;
-  bannerImagePublicId?: string;
   organizerId: string;
   organizerNameSnapshot: string;
   date: string; // YYYY-MM-DD

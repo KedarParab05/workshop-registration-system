@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   Workshop,
@@ -109,7 +109,9 @@ interface AppContextType {
   changeUserRole: (userId: string, newRole: UserRole) => Promise<boolean>;
 
   // Refresh & Reset
-  refreshData: () => Promise<void>;
+  isSyncing: boolean;
+  backendStatus: 'connecting' | 'online' | 'offline';
+  refreshData: (force?: boolean) => Promise<void>;
   resetToDemoData: () => void;
 }
 
@@ -277,110 +279,146 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 4500);
   }, [dismissAlert]);
 
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [backendStatus, setBackendStatus] = useState<'connecting' | 'online' | 'offline'>('connecting');
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const lastRefreshAtRef = useRef<number>(0);
+
   // ─────────────────────────────────────────────────────────────
-  // Fetch fresh data directly from backend in parallel
+  // Fetch fresh data directly from backend in parallel (deduplicated)
   // ─────────────────────────────────────────────────────────────
-  const refreshData = useCallback(async () => {
-    try {
-      const token = getToken();
-      const isExplicitlyLoggedOut = localStorage.getItem('wh_logged_out') === 'true';
-
-      const storedRole = (() => {
-        try {
-          const u = JSON.parse(localStorage.getItem('wh_user') || '{}');
-          return u.role || localStorage.getItem('wh_role_selected') || currentUser?.role;
-        } catch {
-          return currentUser?.role;
-        }
-      })();
-      const isElevated = storedRole === 'SUPER_ADMIN' || storedRole === 'ORGANIZER';
-
-      const [wsRes, regRes, auditRes, usersRes, volRes, meRes] = await Promise.allSettled([
-        apiFetch('/api/workshops?all=true'),
-        token ? apiFetch('/api/registrations') : Promise.resolve(null),
-        token && isElevated ? apiFetch('/api/admin/audit-logs') : Promise.resolve(null),
-        token ? apiFetch('/api/auth/users') : Promise.resolve(null),
-        token && isElevated ? apiFetch('/api/volunteers') : Promise.resolve(null),
-        token && !isExplicitlyLoggedOut ? apiFetch('/api/auth/me') : Promise.resolve(null),
-      ]);
-
-      // 1. Workshops
-      if (wsRes.status === 'fulfilled' && wsRes.value?.ok) {
-        const wsData = await wsRes.value.json();
-        if (wsData.success && Array.isArray(wsData.data)) {
-          const savedCreds = (() => {
-            try { return JSON.parse(localStorage.getItem('wh_workshop_creds') || '{}'); } catch { return {}; }
-          })();
-          const normalized = wsData.data.map((w: Workshop) => {
-            const cred = savedCreds[w.id] || {};
-            return {
-              ...w,
-              bannerImageUrl: normalizeBannerUrl(w.bannerImageUrl, w),
-                                          razorpayKeyId: w.razorpayKeyId || cred.razorpayKeyId || undefined,
-            };
-          });
-          setWorkshops(normalized);
-          localStorage.setItem('wh_workshops', JSON.stringify(normalized));
-        }
-      }
-
-      // 2. Registrations
-      if (regRes.status === 'fulfilled' && regRes.value?.ok) {
-        const regData = await regRes.value.json();
-        if (regData.success && Array.isArray(regData.registrations)) {
-          setRegistrations(regData.registrations);
-          localStorage.setItem('wh_registrations', JSON.stringify(regData.registrations));
-        }
-      }
-
-      // 3. Audit logs
-      if (auditRes.status === 'fulfilled' && auditRes.value?.ok) {
-        const auditData = await auditRes.value.json();
-        if (auditData.success && Array.isArray(auditData.auditLogs)) {
-          setAuditLogs(auditData.auditLogs);
-          localStorage.setItem('wh_audit_logs', JSON.stringify(auditData.auditLogs));
-        }
-      }
-
-      // 4. Users
-      if (usersRes.status === 'fulfilled' && usersRes.value?.ok) {
-        const usersData = await usersRes.value.json();
-        if (usersData.success && Array.isArray(usersData.users)) {
-          setUsers(usersData.users);
-          localStorage.setItem('wh_users', JSON.stringify(usersData.users));
-        }
-      }
-
-      // 5. Volunteers
-      if (volRes.status === 'fulfilled' && volRes.value?.ok) {
-        const volData = await volRes.value.json();
-        if (volData.success && Array.isArray(volData.volunteers)) {
-          setVolunteers(volData.volunteers);
-          localStorage.setItem('wh_volunteers', JSON.stringify(volData.volunteers));
-        }
-      }
-
-      // 6. Current User
-      if (meRes.status === 'fulfilled' && meRes.value) {
-        if (meRes.value.ok) {
-          const meData = await meRes.value.json();
-          if (meData.success && meData.user) {
-            setCurrentUser(meData.user);
-            localStorage.setItem('wh_user', JSON.stringify(meData.user));
-            localStorage.setItem('wh_current_user_email', meData.user.email);
-            localStorage.setItem('wh_role_selected', meData.user.role);
-          }
-        } else if (meRes.value.status === 401) {
-          clearToken();
-          localStorage.removeItem('wh_user');
-          localStorage.removeItem('wh_current_user_email');
-          localStorage.removeItem('wh_role_selected');
-          setCurrentUser(null);
-        }
-      }
-    } catch (e) {
-      console.log('Backend sync offline, running in local fallback mode', e);
+  const refreshData = useCallback(async (force = false): Promise<void> => {
+    const now = Date.now();
+    // Skip redundant non-forced refreshes within 4 seconds
+    if (!force && now - lastRefreshAtRef.current < 4000) {
+      return refreshInFlightRef.current || Promise.resolve();
     }
+    // Coalesce concurrent calls into a single in-flight request batch
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+
+    const run = (async () => {
+      setIsSyncing(true);
+      try {
+        const token = getToken();
+        const isExplicitlyLoggedOut = localStorage.getItem('wh_logged_out') === 'true';
+
+        const storedRole = (() => {
+          try {
+            const u = JSON.parse(localStorage.getItem('wh_user') || '{}');
+            return u.role || localStorage.getItem('wh_role_selected') || currentUser?.role;
+          } catch {
+            return currentUser?.role;
+          }
+        })();
+        const isElevated = storedRole === 'SUPER_ADMIN' || storedRole === 'ORGANIZER';
+
+        const [wsRes, regRes, auditRes, usersRes, volRes, meRes] = await Promise.allSettled([
+          apiFetch('/api/workshops?all=true'),
+          token ? apiFetch('/api/registrations') : Promise.resolve(null),
+          token && isElevated ? apiFetch('/api/admin/audit-logs') : Promise.resolve(null),
+          token ? apiFetch('/api/auth/users') : Promise.resolve(null),
+          token && isElevated ? apiFetch('/api/volunteers') : Promise.resolve(null),
+          token && !isExplicitlyLoggedOut ? apiFetch('/api/auth/me') : Promise.resolve(null),
+        ]);
+
+        let anyBackendOk = false;
+
+        // 1. Workshops
+        if (wsRes.status === 'fulfilled' && wsRes.value?.ok) {
+          anyBackendOk = true;
+          const wsData = await wsRes.value.json();
+          if (wsData.success && Array.isArray(wsData.data)) {
+            const savedCreds = (() => {
+              try { return JSON.parse(localStorage.getItem('wh_workshop_creds') || '{}'); } catch { return {}; }
+            })();
+            const normalized = wsData.data.map((w: Workshop) => {
+              const cred = savedCreds[w.id] || {};
+              return {
+                ...w,
+                bannerImageUrl: normalizeBannerUrl(w.bannerImageUrl, w),
+                razorpayKeyId: w.razorpayKeyId || cred.razorpayKeyId || undefined,
+              };
+            });
+            setWorkshops(normalized);
+            localStorage.setItem('wh_workshops', JSON.stringify(normalized));
+          }
+        }
+
+        // 2. Registrations
+        if (regRes.status === 'fulfilled' && regRes.value?.ok) {
+          anyBackendOk = true;
+          const regData = await regRes.value.json();
+          if (regData.success && Array.isArray(regData.registrations)) {
+            setRegistrations(regData.registrations);
+            localStorage.setItem('wh_registrations', JSON.stringify(regData.registrations));
+          }
+        }
+
+        // 3. Audit logs
+        if (auditRes.status === 'fulfilled' && auditRes.value?.ok) {
+          anyBackendOk = true;
+          const auditData = await auditRes.value.json();
+          if (auditData.success && Array.isArray(auditData.auditLogs)) {
+            setAuditLogs(auditData.auditLogs);
+            localStorage.setItem('wh_audit_logs', JSON.stringify(auditData.auditLogs));
+          }
+        }
+
+        // 4. Users
+        if (usersRes.status === 'fulfilled' && usersRes.value?.ok) {
+          anyBackendOk = true;
+          const usersData = await usersRes.value.json();
+          if (usersData.success && Array.isArray(usersData.users)) {
+            setUsers(usersData.users);
+            localStorage.setItem('wh_users', JSON.stringify(usersData.users));
+          }
+        }
+
+        // 5. Volunteers
+        if (volRes.status === 'fulfilled' && volRes.value?.ok) {
+          anyBackendOk = true;
+          const volData = await volRes.value.json();
+          if (volData.success && Array.isArray(volData.volunteers)) {
+            setVolunteers(volData.volunteers);
+            localStorage.setItem('wh_volunteers', JSON.stringify(volData.volunteers));
+          }
+        }
+
+        // 6. Current User
+        if (meRes.status === 'fulfilled' && meRes.value) {
+          if (meRes.value.ok) {
+            anyBackendOk = true;
+            const meData = await meRes.value.json();
+            if (meData.success && meData.user) {
+              setCurrentUser(meData.user);
+              localStorage.setItem('wh_user', JSON.stringify(meData.user));
+              localStorage.setItem('wh_current_user_email', meData.user.email);
+              localStorage.setItem('wh_role_selected', meData.user.role);
+            }
+          } else if (meRes.value.status === 401) {
+            clearToken();
+            localStorage.removeItem('wh_user');
+            localStorage.removeItem('wh_current_user_email');
+            localStorage.removeItem('wh_role_selected');
+            setCurrentUser(null);
+          }
+        }
+
+        setBackendStatus(anyBackendOk ? 'online' : 'offline');
+        lastRefreshAtRef.current = Date.now();
+      } catch (e) {
+        console.warn('Backend sync error:', e);
+        setBackendStatus('offline');
+      } finally {
+        setIsSyncing(false);
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = run;
+    return run;
   }, []);
 
   const getHashForPage = (page: ActivePage, wsId?: string): string => {
@@ -435,19 +473,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    refreshData().catch(() => {});
   };
 
   // Sync navigation on browser Back/Forward button clicks (popstate & hashchange)
   useEffect(() => {
-    const handlePopState = (e: PopStateEvent) => {
-      if (e.state && e.state.page) {
-        if (e.state.workshopId) {
-          setSelectedWorkshopId(e.state.workshopId);
-          localStorage.setItem('wh_selected_workshop_id', e.state.workshopId);
+    const handlePopState = (e: Event) => {
+      const pop = e as PopStateEvent;
+      if (pop.state && pop.state.page) {
+        if (pop.state.workshopId) {
+          setSelectedWorkshopId(pop.state.workshopId);
+          localStorage.setItem('wh_selected_workshop_id', pop.state.workshopId);
         }
-        setActivePage(e.state.page);
-        localStorage.setItem('wh_active_page', e.state.page);
+        setActivePage(pop.state.page);
+        localStorage.setItem('wh_active_page', pop.state.page);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
         const parsed = parseHash(window.location.hash);
@@ -484,22 +522,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Continuous DB polling & window focus listener for real-time synchronization across devices
   useEffect(() => {
-    refreshData();
+    refreshData(true);
 
-    // Continuously fetch from backend every 5 seconds to keep participant seats and status live
+    // Background sync every 30 seconds when tab is visible
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        refreshData();
+        refreshData(false);
       }
-    }, 12000);
+    }, 30000);
 
     const handleFocus = () => {
-      refreshData();
+      refreshData(false);
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        refreshData();
+        refreshData(false);
       }
     };
 
@@ -783,7 +821,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const generatedCode = 'VOL-' + Math.floor(100000 + Math.random() * 900000);
     setVolunteers((prev) => {
       const updated = prev.map((v) =>
-        v.id === id ? { ...v, status: 'ACTIVE', accessCode: v.accessCode || generatedCode } : v
+        v.id === id ? { ...v, status: 'ACTIVE' as const, accessCode: v.accessCode || generatedCode } : v
       );
       localStorage.setItem('wh_volunteers', JSON.stringify(updated));
       return updated;
@@ -808,7 +846,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch {}
     setVolunteers((prev) => {
-      const updated = prev.map((v) => (v.id === id ? { ...v, status: 'REJECTED' } : v));
+      const updated = prev.map((v) => (v.id === id ? { ...v, status: 'REJECTED' as const } : v));
       localStorage.setItem('wh_volunteers', JSON.stringify(updated));
       return updated;
     });
@@ -953,7 +991,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
     setVolunteers((prev) => {
       const updated = prev.map((v) =>
-        v.id === id ? { ...v, status: v.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE' } : v
+        v.id === id ? { ...v, status: (v.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE') as 'ACTIVE' | 'REVOKED' } : v
       );
       localStorage.setItem('wh_volunteers', JSON.stringify(updated));
       return updated;
@@ -978,7 +1016,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
     const newCode = 'VOL-' + Math.floor(100000 + Math.random() * 900000);
     setVolunteers((prev) => {
-      const updated = prev.map((v) => (v.id === id ? { ...v, accessCode: newCode, status: 'ACTIVE' } : v));
+      const updated = prev.map((v) => (v.id === id ? { ...v, accessCode: newCode, status: 'ACTIVE' as const } : v));
       localStorage.setItem('wh_volunteers', JSON.stringify(updated));
       return updated;
     });
@@ -1117,7 +1155,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : ['Core conceptual understanding', 'Practical application'];
 
     const isFree = data.pricingType === 'FREE' || Number(data.price) === 0;
-    const finalPricingType = isFree ? 'FREE' : 'PAID';
+    const finalPricingType: 'FREE' | 'PAID' = isFree ? 'FREE' : 'PAID';
     const finalPrice = isFree ? 0 : (Number(data.price) || 0);
 
     const payload = {
@@ -1152,6 +1190,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newWorkshop: Workshop = {
       ...payload,
       id: tempId,
+      latitude: payload.latitude ?? undefined,
+      longitude: payload.longitude ?? undefined,
+      organizerId: payload.organizerId || currentUser?.id || '',
       learningOutcomes: outcomes,
       razorpayKeyId: data.razorpayKeyId?.trim() || '',
       organizerNameSnapshot: currentUser?.fullName || 'Organizer',
@@ -1160,59 +1201,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     try {
-      let createdId = tempId;
+      let res = await apiFetch('/api/workshops', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
 
-      // 1. Send create request to backend
-      try {
-        let res = await apiFetch('/api/workshops', {
+      if (res.status === 401 && getToken()) {
+        const refreshRes = await apiFetch('/api/auth/refresh-token', {
           method: 'POST',
-          body: JSON.stringify(payload),
         });
-
-        if (res.status === 401 && getToken()) {
-          const refreshRes = await apiFetch('/api/auth/refresh-token', {
-            method: 'POST',
-          });
-          if (refreshRes.ok) {
-            const refreshed = await refreshRes.json();
-            if (refreshed.token) {
-              saveToken(refreshed.token);
-              res = await apiFetch('/api/workshops', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-              });
-            }
+        if (refreshRes.ok) {
+          const refreshed = await refreshRes.json();
+          if (refreshed.token) {
+            saveToken(refreshed.token);
+            res = await apiFetch('/api/workshops', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
           }
         }
-
-        if (res.ok) {
-          const resData = await res.json().catch(() => ({}));
-          const realId = resData.workshop?.id || resData.id || resData.data?.id;
-          if (realId) createdId = realId;
-        }
-      } catch (e) {
-        console.warn('Backend workshop create call error:', e);
       }
 
-      // 2. Direct MongoDB Atlas save via serverless endpoint:
-      // Guarantees pricingType (FREE/PAID) and custom folder image persist into MongoDB Atlas!
-      try {
-        await fetch('/api/workshops/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...payload,
-            id: createdId,
-            organizerNameSnapshot: currentUser?.fullName,
-            pricingType: finalPricingType,
-            price: finalPrice,
-          }),
-        });
-      } catch (e) {
-        console.warn('Direct serverless save error:', e);
+      const resData: any = await res.json().catch(() => ({}));
+      if (!res.ok || !resData.success) {
+        const errMsg = resData.error || `Failed to create workshop (HTTP ${res.status}).`;
+        showAlert(errMsg, 'error');
+        return { success: false, errors: { general: errMsg } };
       }
 
-      const finalId = createdId;
+      const createdWorkshop: Workshop = resData.workshop || {
+        ...newWorkshop,
+        id: resData.id || resData.data?.id || tempId,
+        pricingType: finalPricingType,
+        price: finalPrice,
+        bannerImageUrl: payload.bannerImageUrl,
+      };
+      const finalId = createdWorkshop.id;
+
       try {
         const creds = JSON.parse(localStorage.getItem('wh_workshop_creds') || '{}');
         creds[finalId] = {
@@ -1222,28 +1247,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
 
       setWorkshops((prev) => {
-        const item: Workshop = {
-          ...newWorkshop,
-          id: finalId,
-          pricingType: finalPricingType,
-          price: finalPrice,
-          bannerImageUrl: payload.bannerImageUrl,
-        };
-        const next = [item, ...prev];
+        const next = [createdWorkshop, ...prev.filter((w) => w.id !== finalId)];
         try { localStorage.setItem('wh_workshops', JSON.stringify(next)); } catch {}
         return next;
       });
 
       showAlert(`Workshop "${payload.title}" created successfully!`, 'success');
+      refreshData(true).catch(() => {});
       return { success: true };
-    } catch {
-      setWorkshops((prev) => {
-        const next = [newWorkshop, ...prev];
-        try { localStorage.setItem('wh_workshops', JSON.stringify(next)); } catch {}
-        return next;
-      });
-      showAlert(`Workshop "${payload.title}" created successfully.`, 'success');
-      return { success: true };
+    } catch (err: any) {
+      const msg = err?.name === 'AbortError'
+        ? 'Backend server is waking up. Please wait a few seconds and try again.'
+        : 'Unable to reach server to create workshop. Please check your connection.';
+      showAlert(msg, 'error');
+      return { success: false, errors: { general: msg } };
     }
   };
 
@@ -1300,6 +1317,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...existing,
       ...payload,
       id,
+      latitude: payload.latitude ?? undefined,
+      longitude: payload.longitude ?? undefined,
+      organizerId: payload.organizerId || existing.organizerId || '',
       learningOutcomes: outcomes,
       razorpayKeyId: data.razorpayKeyId !== undefined ? data.razorpayKeyId.trim() : (existing.razorpayKeyId || ''),
       updatedAt: new Date().toISOString(),
@@ -1322,17 +1342,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     try {
-      // 1. Direct MongoDB Atlas update via serverless endpoint
-      try {
-        await fetch('/api/workshops/save', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, id, organizerNameSnapshot: currentUser?.fullName }),
-        });
-      } catch (e) {
-        console.warn('Direct update error:', e);
-      }
-
       let res = await apiFetch(`/api/workshops/${id}`, {
         method: 'PUT',
         body: JSON.stringify(payload),
@@ -1354,45 +1363,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      applyLocalUpdate();
-
-      let resData: any = {};
-      try { resData = await res.json(); } catch {}
-
-      if (res.ok && resData.success) {
-        showAlert(`Workshop "${payload.title}" updated successfully!`, 'success');
-        refreshData().catch(() => {});
-        return { success: true };
-      } else {
-        showAlert(`Changes saved for "${payload.title}".`, 'success');
-        return { success: true };
+      const resData: any = await res.json().catch(() => ({}));
+      if (!res.ok || !resData.success) {
+        const errMsg = resData.error || `Failed to update workshop (HTTP ${res.status}).`;
+        showAlert(errMsg, 'error');
+        return { success: false, errors: { general: errMsg } };
       }
-    } catch {
+
       applyLocalUpdate();
-      showAlert(`Workshop changes saved successfully.`, 'success');
+      showAlert(`Workshop "${payload.title}" updated successfully!`, 'success');
+      await refreshData(true);
       return { success: true };
+    } catch (err: any) {
+      const msg = err?.name === 'AbortError'
+        ? 'Backend server is waking up. Please retry in a few seconds.'
+        : 'Unable to reach server to update workshop.';
+      showAlert(msg, 'error');
+      return { success: false, errors: { general: msg } };
     }
   };
 
   const deleteWorkshop = async (id: string): Promise<{ success: boolean; reason?: string }> => {
     try {
-      // 1. Delete from MongoDB via direct serverless
-      try {
-        await fetch(`/api/workshops/save?id=${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-        });
-      } catch (e) {
-        console.warn('Direct delete error:', e);
-      }
-
-      // 2. Delete from backend
       const res = await apiFetch(`/api/workshops/${id}`, {
         method: 'DELETE',
       });
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({}));
       if (res.ok && resData.success) {
+        setWorkshops((prev) => {
+          const next = prev.filter((w) => w.id !== id);
+          try { localStorage.setItem('wh_workshops', JSON.stringify(next)); } catch {}
+          return next;
+        });
         showAlert(resData.message || 'Workshop deleted or cancelled.', 'success');
-        await refreshData();
+        await refreshData(true);
         return { success: true };
       } else {
         showAlert(resData.error || 'Failed to delete workshop.', 'error');
@@ -1716,26 +1720,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleUserAccountStatus = async (userId: string): Promise<boolean> => {
     try {
       const res = await apiFetch(`/api/admin/users/${userId}/toggle-status`, { method: 'PUT' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          showAlert(data.message || 'User account status updated successfully.', 'success');
-          await refreshData();
-          return true;
-        }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showAlert(data.message || 'User account status updated successfully.', 'success');
+        await refreshData(true);
+        return true;
       }
-    } catch {}
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          const nextStatus = u.accountStatus === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-          return { ...u, accountStatus: nextStatus };
-        }
-        return u;
-      })
-    );
-    showAlert('User account status toggled.', 'success');
-    return true;
+      showAlert(data.error || 'Failed to update user account status.', 'error');
+      return false;
+    } catch {
+      showAlert('Server error while updating user account status.', 'error');
+      return false;
+    }
   };
 
   const changeUserRole = async (userId: string, newRole: UserRole): Promise<boolean> => {
@@ -1744,20 +1740,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'PUT',
         body: JSON.stringify({ role: newRole }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          showAlert(data.message || 'User role updated successfully.', 'success');
-          await refreshData();
-          return true;
-        }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showAlert(data.message || 'User role updated successfully.', 'success');
+        await refreshData(true);
+        return true;
       }
-    } catch {}
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
-    );
-    showAlert(`User role changed to ${newRole}.`, 'success');
-    return true;
+      showAlert(data.error || 'Failed to update user role.', 'error');
+      return false;
+    } catch {
+      showAlert('Server error while updating user role.', 'error');
+      return false;
+    }
   };
 
   const resetToDemoData = () => {
@@ -1818,6 +1812,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getWorkshopPaymentAnalytics,
         toggleUserAccountStatus,
         changeUserRole,
+        isSyncing,
+        backendStatus,
         refreshData,
         resetToDemoData,
       }}

@@ -34,18 +34,25 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String authHeader = request.getHeader("Authorization");
 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            String token = authHeader.substring(7);
-            if (jwtUtil.isValid(token)) {
-                Claims claims = jwtUtil.validateAndParse(token);
-                String email = claims.getSubject();
-                String role = claims.get("role", String.class);
-
-                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                        email,
-                        null,
-                        List.of(new SimpleGrantedAuthority("ROLE_" + role))
-                );
-                SecurityContextHolder.getContext().setAuthentication(auth);
+            try {
+                String token = authHeader.substring(7).trim();
+                if (!token.isEmpty()) {
+                    Claims claims = jwtUtil.validateAndParse(token);
+                    String email = claims.getSubject();
+                    String role = claims.get("role", String.class);
+                    if (email != null && !email.isBlank()) {
+                        String safeRole = (role != null && !role.isBlank()) ? role : "PARTICIPANT";
+                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                email,
+                                null,
+                                List.of(new SimpleGrantedAuthority("ROLE_" + safeRole))
+                        );
+                        SecurityContextHolder.getContext().setAuthentication(auth);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Invalid/expired token: proceed unauthenticated so endpoints return 401 cleanly
+                SecurityContextHolder.clearContext();
             }
         }
 

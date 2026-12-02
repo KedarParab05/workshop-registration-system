@@ -3,29 +3,45 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { LandingPage } from './components/public/LandingPage';
-import { WorkshopList } from './components/public/WorkshopList';
-import { WorkshopDetail } from './components/public/WorkshopDetail';
-import { OurStoryPage } from './components/public/OurStoryPage';
-import { ContactPage } from './components/public/ContactPage';
-import { AuthModal } from './components/auth/AuthModal';
-import { AdminAuthModal } from './components/auth/AdminAuthModal';
-import { ResetPasswordModal } from './components/auth/ResetPasswordModal';
-import { RoleSelectorModal } from './components/common/RoleSelectorModal';
-import { ProfileModal } from './components/common/ProfileModal';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
-import { ParticipantDashboard } from './components/participant/ParticipantDashboard';
-import { MyRegistrations } from './components/participant/MyRegistrations';
-import { OrganizerDashboard } from './components/organizer/OrganizerDashboard';
-import { WorkshopRegistrations } from './components/organizer/WorkshopRegistrations';
-import { VolunteerGatePortal } from './components/volunteer/VolunteerGatePortal';
-import { SuperAdminDashboard } from './components/admin/SuperAdminDashboard';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+
+const WorkshopList = lazy(() => import('./components/public/WorkshopList').then((m) => ({ default: m.WorkshopList })));
+const WorkshopDetail = lazy(() => import('./components/public/WorkshopDetail').then((m) => ({ default: m.WorkshopDetail })));
+const OurStoryPage = lazy(() => import('./components/public/OurStoryPage').then((m) => ({ default: m.OurStoryPage })));
+const ContactPage = lazy(() => import('./components/public/ContactPage').then((m) => ({ default: m.ContactPage })));
+const AuthModal = lazy(() => import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal })));
+const AdminAuthModal = lazy(() => import('./components/auth/AdminAuthModal').then((m) => ({ default: m.AdminAuthModal })));
+const ResetPasswordModal = lazy(() => import('./components/auth/ResetPasswordModal').then((m) => ({ default: m.ResetPasswordModal })));
+const RoleSelectorModal = lazy(() => import('./components/common/RoleSelectorModal').then((m) => ({ default: m.RoleSelectorModal })));
+const ProfileModal = lazy(() => import('./components/common/ProfileModal').then((m) => ({ default: m.ProfileModal })));
+const ParticipantDashboard = lazy(() => import('./components/participant/ParticipantDashboard').then((m) => ({ default: m.ParticipantDashboard })));
+const MyRegistrations = lazy(() => import('./components/participant/MyRegistrations').then((m) => ({ default: m.MyRegistrations })));
+const OrganizerDashboard = lazy(() => import('./components/organizer/OrganizerDashboard').then((m) => ({ default: m.OrganizerDashboard })));
+const WorkshopRegistrations = lazy(() => import('./components/organizer/WorkshopRegistrations').then((m) => ({ default: m.WorkshopRegistrations })));
+const VolunteerGatePortal = lazy(() => import('./components/volunteer/VolunteerGatePortal').then((m) => ({ default: m.VolunteerGatePortal })));
+const SuperAdminDashboard = lazy(() => import('./components/admin/SuperAdminDashboard').then((m) => ({ default: m.SuperAdminDashboard })));
+
+const PageLoader: React.FC = () => (
+  <div className="max-w-6xl mx-auto px-4 py-12 space-y-6 animate-pulse">
+    <div className="h-10 w-64 bg-[#FFD6B0]/60 rounded-xl border-2 border-[#101D32]/20" />
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="h-64 bg-white rounded-2xl border-2 border-[#101D32]/20 p-4 space-y-3">
+          <div className="h-32 bg-[#FFF5E9] rounded-xl" />
+          <div className="h-5 w-3/4 bg-[#FFD6B0]/50 rounded" />
+          <div className="h-4 w-1/2 bg-[#FFD6B0]/40 rounded" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
 const MainContent: React.FC = () => {
   const { currentUser, currentVolunteer, activePage, alerts, dismissAlert } = useApp();
@@ -199,7 +215,9 @@ const MainContent: React.FC = () => {
       </div>
 
       <main className={`flex-1 w-full max-w-full overflow-x-clip ${activePage === 'home' ? 'pt-0' : 'pt-24 sm:pt-28'}`}>
-        {renderCurrentPage()}
+        <Suspense fallback={<PageLoader />}>
+          {renderCurrentPage()}
+        </Suspense>
       </main>
 
       <Footer
@@ -207,41 +225,53 @@ const MainContent: React.FC = () => {
         onOpenRoleSelector={() => setRoleModalOpen(true)}
       />
 
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        initialRole={authInitialRole}
-        initialEmail={authInitialEmail}
-      />
-      <AdminAuthModal
-        isOpen={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-      />
-      <ResetPasswordModal
-        isOpen={resetModalOpen}
-        token={resetToken}
-        email={resetEmail}
-        onClose={() => {
-          setResetModalOpen(false);
-          window.history.replaceState({}, document.title, window.location.pathname);
-        }}
-        onSuccess={(email) => {
-          setResetModalOpen(false);
-          window.history.replaceState({}, document.title, window.location.pathname);
-          setAuthInitialEmail(email);
-          setAuthModalOpen(true);
-        }}
-      />
-      <RoleSelectorModal
-        isOpen={roleModalOpen}
-        onClose={() => setRoleModalOpen(false)}
-        onOpenAuthModal={(role) => {
-          setRoleModalOpen(false);
-          setAuthInitialRole(role);
-          setAuthModalOpen(true);
-        }}
-      />
-      <ProfileModal isOpen={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
+      <Suspense fallback={null}>
+        {authModalOpen && (
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            initialRole={authInitialRole}
+            initialEmail={authInitialEmail}
+          />
+        )}
+        {adminModalOpen && (
+          <AdminAuthModal
+            isOpen={adminModalOpen}
+            onClose={() => setAdminModalOpen(false)}
+          />
+        )}
+        {resetModalOpen && (
+          <ResetPasswordModal
+            isOpen={resetModalOpen}
+            token={resetToken}
+            email={resetEmail}
+            onClose={() => {
+              setResetModalOpen(false);
+              window.history.replaceState({}, document.title, window.location.pathname);
+            }}
+            onSuccess={(email) => {
+              setResetModalOpen(false);
+              window.history.replaceState({}, document.title, window.location.pathname);
+              setAuthInitialEmail(email);
+              setAuthModalOpen(true);
+            }}
+          />
+        )}
+        {roleModalOpen && (
+          <RoleSelectorModal
+            isOpen={roleModalOpen}
+            onClose={() => setRoleModalOpen(false)}
+            onOpenAuthModal={(role) => {
+              setRoleModalOpen(false);
+              setAuthInitialRole(role);
+              setAuthModalOpen(true);
+            }}
+          />
+        )}
+        {profileModalOpen && (
+          <ProfileModal isOpen={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
+        )}
+      </Suspense>
     </div>
   );
 };

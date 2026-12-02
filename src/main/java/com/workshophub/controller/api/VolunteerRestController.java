@@ -105,9 +105,9 @@ public class VolunteerRestController {
                     volunteers.add(v);
                 }
             }
-            for (String wid : wsIds) {
-                List<Volunteer> forWs = volunteerRepository.findByAssignedWorkshopId(wid);
-                for (Volunteer v : forWs) {
+            if (!wsIds.isEmpty()) {
+                List<Volunteer> forWorkshops = volunteerRepository.findByAssignedWorkshopIdIn(wsIds);
+                for (Volunteer v : forWorkshops) {
                     if (v.getId() != null && seenIds.add(v.getId())) {
                         volunteers.add(v);
                     }
@@ -125,7 +125,10 @@ public class VolunteerRestController {
      * The organizer will review the request and approve it by issuing a volunteer access code.
      */
     @PostMapping("/request")
-    public ResponseEntity<?> requestVolunteering(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> requestVolunteering(@RequestBody(required = false) Map<String, String> body) {
+        if (body == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Volunteer request payload is required."));
+        }
         try {
             String name = body.get("name");
             String email = body.get("email");
@@ -276,7 +279,10 @@ public class VolunteerRestController {
      * Organizer creates and assigns a gate volunteer for a workshop.
      */
     @PostMapping
-    public ResponseEntity<?> createVolunteer(@RequestBody Map<String, String> body, Principal principal) {
+    public ResponseEntity<?> createVolunteer(@RequestBody(required = false) Map<String, String> body, Principal principal) {
+        if (body == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Volunteer details are required."));
+        }
         try {
             String name = body.get("name");
             String email = body.get("email");
@@ -410,7 +416,10 @@ public class VolunteerRestController {
      * Volunteer enters their Organization + Access Code to log in to the Gate Scanner.
      */
     @PostMapping("/verify-access")
-    public ResponseEntity<?> verifyVolunteerAccess(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> verifyVolunteerAccess(@RequestBody(required = false) Map<String, String> body) {
+        if (body == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Access code payload is required."));
+        }
         String code = body.get("accessCode");
         String organizerId = body.get("organizerId");
 
@@ -468,10 +477,13 @@ public class VolunteerRestController {
      * Scans and verifies a participant's ticket at the gate on behalf of the volunteer's assigned workshop.
      */
     @PostMapping("/verify-ticket")
-    public ResponseEntity<?> verifyTicketByVolunteer(@RequestBody Map<String, Object> body) {
-        String accessCode = (String) body.get("accessCode");
-        String ticketCode = (String) body.get("ticketCode");
-        boolean allowDateBypass = Boolean.TRUE.equals(body.get("allowDateBypass"));
+    public ResponseEntity<?> verifyTicketByVolunteer(@RequestBody(required = false) Map<String, Object> body) {
+        if (body == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Verification payload is required."));
+        }
+        String accessCode = body.get("accessCode") != null ? body.get("accessCode").toString() : null;
+        String ticketCode = body.get("ticketCode") != null ? body.get("ticketCode").toString() : null;
+        boolean allowDateBypass = Boolean.parseBoolean(String.valueOf(body.get("allowDateBypass")));
 
         if (accessCode == null || accessCode.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Volunteer authorization code is required."));
@@ -504,7 +516,7 @@ public class VolunteerRestController {
         }
 
         // Strict Respective Workshop Check: Must match volunteer's assigned workshop!
-        if (!workshop.getId().equals(volunteer.getAssignedWorkshopId())) {
+        if (workshop.getId() == null || !workshop.getId().equals(volunteer.getAssignedWorkshopId())) {
             return ResponseEntity.badRequest().body(Map.of(
                     "success", false,
                     "error", "WRONG WORKSHOP! This pass is for '" + workshop.getTitle() + "' at " + workshop.getVenue() +

@@ -112,7 +112,7 @@ public class PaymentService {
 
         // Check if user already has an active pending reservation for this workshop to prevent duplicates
         Optional<Registration> existingPending = pendingRegs.stream()
-                .filter(r -> r.getParticipantId().equals(participant.getId())
+                .filter(r -> participant.getId().equals(r.getParticipantId())
                         && (r.getReservationExpiresAt() == null || r.getReservationExpiresAt().isAfter(LocalDateTime.now())))
                 .findFirst();
 
@@ -455,7 +455,7 @@ public class PaymentService {
         Workshop workshop = workshopRepository.findById(workshopId)
                 .orElseThrow(() -> new IllegalArgumentException("Workshop not found: " + workshopId));
 
-        if (organizer.getRole() != UserRole.SUPER_ADMIN && !workshop.getOrganizerId().equals(organizer.getId())) {
+        if (organizer.getRole() != UserRole.SUPER_ADMIN && (workshop.getOrganizerId() == null || !workshop.getOrganizerId().equals(organizer.getId()))) {
             throw new SecurityException("Unauthorized: You can only view analytics for your own workshops.");
         }
 
@@ -522,6 +522,16 @@ public class PaymentService {
             attempts = paymentAttemptRepository.findAllByOrderByCreatedAtDesc();
         }
 
+        // Batch-fetch all referenced registrations in a single query (eliminates N+1 DB roundtrips)
+        java.util.Set<String> regIds = attempts.stream()
+                .map(PaymentAttempt::getRegistrationId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<String, Registration> regById = new HashMap<>();
+        if (!regIds.isEmpty()) {
+            registrationRepository.findAllById(regIds).forEach(r -> regById.put(r.getId(), r));
+        }
+
         List<Map<String, Object>> records = new java.util.ArrayList<>();
         for (PaymentAttempt pa : attempts) {
             Map<String, Object> map = new HashMap<>();
@@ -544,13 +554,14 @@ public class PaymentService {
             map.put("createdAt", pa.getCreatedAt());
             map.put("paidAt", pa.getPaidAt());
 
-            // Associated registration details
+            // Associated registration details from pre-fetched map
             if (pa.getRegistrationId() != null) {
-                registrationRepository.findById(pa.getRegistrationId()).ifPresent(reg -> {
+                Registration reg = regById.get(pa.getRegistrationId());
+                if (reg != null) {
                     map.put("ticketCode", reg.getTicketCode());
                     map.put("registrationStatus", reg.getStatus());
                     map.put("isAttended", reg.isVerified());
-                });
+                }
             }
 
             records.add(map);

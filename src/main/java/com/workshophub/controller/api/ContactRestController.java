@@ -38,8 +38,8 @@ public class ContactRestController {
     }
 
     @PostMapping
-    public ResponseEntity<?> submitContactMessage(@RequestBody ContactRequest request) {
-        if (request.getName() == null || request.getName().trim().isEmpty() ||
+    public ResponseEntity<?> submitContactMessage(@RequestBody(required = false) ContactRequest request) {
+        if (request == null || request.getName() == null || request.getName().trim().isEmpty() ||
             request.getEmail() == null || !request.getEmail().contains("@") ||
             request.getMessage() == null || request.getMessage().trim().isEmpty()) {
             

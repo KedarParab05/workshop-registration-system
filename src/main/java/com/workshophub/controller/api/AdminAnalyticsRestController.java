@@ -11,9 +11,11 @@ import com.workshophub.repository.RegistrationRepository;
 import com.workshophub.repository.UserRepository;
 import com.workshophub.repository.WorkshopRepository;
 import com.workshophub.service.UserService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +35,11 @@ public class AdminAnalyticsRestController {
     private final JwtUtil jwtUtil;
 
     public AdminAnalyticsRestController(UserRepository userRepository,
-                                         WorkshopRepository workshopRepository,
-                                         RegistrationRepository registrationRepository,
-                                         AuditLogRepository auditLogRepository,
-                                         UserService userService,
-                                         JwtUtil jwtUtil) {
+                                        WorkshopRepository workshopRepository,
+                                        RegistrationRepository registrationRepository,
+                                        AuditLogRepository auditLogRepository,
+                                        UserService userService,
+                                        JwtUtil jwtUtil) {
         this.userRepository = userRepository;
         this.workshopRepository = workshopRepository;
         this.registrationRepository = registrationRepository;
@@ -48,15 +50,15 @@ public class AdminAnalyticsRestController {
 
     /**
      * GET /api/admin/analytics
-     * Returns platform-wide KPI counts for super admin dashboard and monitoring.
+     * Returns platform-wide KPI counts using fast count queries instead of loading full collections.
      */
     @GetMapping("/analytics")
     public ResponseEntity<Map<String, Object>> getPlatformAnalytics() {
         Map<String, Object> metrics = new HashMap<>();
         metrics.put("totalUsers", userRepository.count());
-        metrics.put("totalParticipants", userRepository.findByRole(UserRole.PARTICIPANT).size());
-        metrics.put("totalOrganizers", userRepository.findByRole(UserRole.ORGANIZER).size());
-        metrics.put("totalSuperAdmins", userRepository.findByRole(UserRole.SUPER_ADMIN).size());
+        metrics.put("totalParticipants", userRepository.countByRole(UserRole.PARTICIPANT));
+        metrics.put("totalOrganizers", userRepository.countByRole(UserRole.ORGANIZER));
+        metrics.put("totalSuperAdmins", userRepository.countByRole(UserRole.SUPER_ADMIN));
         metrics.put("totalWorkshops", workshopRepository.count());
         metrics.put("activePublishedWorkshops", workshopRepository.countByStatus(WorkshopStatus.PUBLISHED));
         metrics.put("totalRegistrations", registrationRepository.count());
@@ -75,7 +77,18 @@ public class AdminAnalyticsRestController {
      * Returns the latest audit logs from MongoDB.
      */
     @GetMapping("/audit-logs")
-    public ResponseEntity<?> getAuditLogs() {
+    public ResponseEntity<?> getAuditLogs(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            Principal principal) {
+        User caller = resolveCaller(authHeader, principal);
+        if (caller == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Authentication required."));
+        }
+        if (caller.getRole() != UserRole.SUPER_ADMIN && caller.getRole() != UserRole.ORGANIZER) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "Organizer or Super Admin access required."));
+        }
         List<AuditLog> logs = auditLogRepository.findTop20ByOrderByCreatedAtDesc();
         return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -86,55 +99,77 @@ public class AdminAnalyticsRestController {
 
     /**
      * PUT /api/admin/users/{id}/toggle-status
-     * Suspends or activates a user account.
+     * Suspends or activates a user account (Super Admin only).
      */
     @PutMapping("/users/{id}/toggle-status")
     public ResponseEntity<?> toggleUserStatus(@PathVariable("id") String userId,
-                                              @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        try {
-            User admin = getAdminCaller(authHeader);
-            User updated = userService.toggleAccountStatus(userId, admin);
-            return ResponseEntity.ok(Map.of(
+                                              @RequestHeader(value = "Authorization", required = false) String authHeader,
+                                              Principal principal) {
+        User admin = resolveCaller(authHeader, principal);
+        if (admin == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Authentication required."));
+        }
+        if (admin.getRole() != UserRole.SUPER_ADMIN) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "Only super administrators can alter account status."));
+        }
+        User updated = userService.toggleAccountStatus(userId, admin);
+        return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "User account status changed to " + updated.getAccountStatus(),
                 "accountStatus", updated.getAccountStatus().name()
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
-        }
+        ));
     }
 
     /**
      * PUT /api/admin/users/{id}/change-role
-     * Updates a user's role.
+     * Updates a user's role (Super Admin only).
      */
     @PutMapping("/users/{id}/change-role")
     public ResponseEntity<?> changeUserRole(@PathVariable("id") String userId,
-                                            @RequestBody Map<String, String> body,
-                                            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+                                            @RequestBody(required = false) Map<String, String> body,
+                                            @RequestHeader(value = "Authorization", required = false) String authHeader,
+                                            Principal principal) {
+        User admin = resolveCaller(authHeader, principal);
+        if (admin == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Authentication required."));
+        }
+        if (admin.getRole() != UserRole.SUPER_ADMIN) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "Only super administrators can modify roles."));
+        }
+        String roleStr = body != null ? body.get("role") : null;
+        if (roleStr == null || roleStr.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Target role is required."));
+        }
+        UserRole role;
         try {
-            User admin = getAdminCaller(authHeader);
-            String roleStr = body.get("role");
-            UserRole role = UserRole.valueOf(roleStr);
-            User updated = userService.changeUserRole(userId, role, admin);
-            return ResponseEntity.ok(Map.of(
+            role = UserRole.valueOf(roleStr.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid role: " + roleStr));
+        }
+        User updated = userService.changeUserRole(userId, role, admin);
+        return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "User role changed to " + updated.getRole(),
                 "role", updated.getRole().name()
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
-        }
+        ));
     }
 
-    private User getAdminCaller(String authHeader) {
+    private User resolveCaller(String authHeader, Principal principal) {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             try {
-                String token = authHeader.substring(7);
+                String token = authHeader.substring(7).trim();
                 String email = jwtUtil.extractEmail(token);
-                return userService.findByEmail(email).orElse(null);
+                User user = userService.findByEmail(email).orElse(null);
+                if (user != null) return user;
             } catch (Exception ignored) {}
         }
-        return userService.findByEmail("admin@workshophub.edu").orElse(new User("Admin", "admin@workshophub.edu", "", UserRole.SUPER_ADMIN));
+        if (principal != null && principal.getName() != null) {
+            return userService.findByEmail(principal.getName()).orElse(null);
+        }
+        return null;
     }
 }

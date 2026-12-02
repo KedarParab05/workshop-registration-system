@@ -31,10 +31,17 @@ public class RegistrationRestController {
         this.jwtUtil = jwtUtil;
     }
 
-    private User getAuthenticatedUser(Principal principal) {
+    private User getAuthenticatedUser(Principal principal, String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            try {
+                String token = authHeader.substring(7).trim();
+                String email = jwtUtil.extractEmail(token);
+                User user = userService.findByEmail(email).orElse(null);
+                if (user != null) return user;
+            } catch (Exception ignored) {}
+        }
         if (principal != null && principal.getName() != null) {
-            User user = userService.findByEmail(principal.getName()).orElse(null);
-            if (user != null) return user;
+            return userService.findByEmail(principal.getName()).orElse(null);
         }
         return null;
     }
@@ -44,8 +51,9 @@ public class RegistrationRestController {
      * Returns list of registrations belonging to the authenticated participant.
      */
     @GetMapping("/me")
-    public ResponseEntity<?> getMyRegistrations(Principal principal) {
-        User user = getAuthenticatedUser(principal);
+    public ResponseEntity<?> getMyRegistrations(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                                Principal principal) {
+        User user = getAuthenticatedUser(principal, authHeader);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("success", false, "error", "Authentication required."));
@@ -84,17 +92,7 @@ public class RegistrationRestController {
     public ResponseEntity<?> cancelRegistration(@PathVariable("id") String id,
                                                 @RequestHeader(value = "Authorization", required = false) String authHeader,
                                                 Principal principal) {
-        User user = null;
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            try {
-                String token = authHeader.substring(7);
-                String email = jwtUtil.extractEmail(token);
-                user = userService.findByEmail(email).orElse(null);
-            } catch (Exception ignored) {}
-        }
-        if (user == null) {
-            user = getAuthenticatedUser(principal);
-        }
+        User user = getAuthenticatedUser(principal, authHeader);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("success", false, "error", "Authentication required."));
@@ -118,8 +116,10 @@ public class RegistrationRestController {
      * Enforces single-use verification on the day of the workshop.
      */
     @PostMapping("/verify-ticket")
-    public ResponseEntity<?> verifyTicket(@RequestBody Map<String, Object> body, Principal principal) {
-        User user = getAuthenticatedUser(principal);
+    public ResponseEntity<?> verifyTicket(@RequestBody(required = false) Map<String, Object> body,
+                                          @RequestHeader(value = "Authorization", required = false) String authHeader,
+                                          Principal principal) {
+        User user = getAuthenticatedUser(principal, authHeader);
         String ticketCode = body != null && body.get("ticketCode") != null ? body.get("ticketCode").toString() : null;
         String targetWorkshopId = body != null && body.get("targetWorkshopId") != null ? body.get("targetWorkshopId").toString() : null;
         boolean allowBypass = body != null && Boolean.parseBoolean(String.valueOf(body.get("allowDateBypass")));

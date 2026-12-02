@@ -92,13 +92,14 @@ public class AuthRestController {
      * Returns { exists: true/false }. Used by the frontend smart auth flow.
      */
     @PostMapping("/check-email")
-    public ResponseEntity<?> checkEmail(@RequestBody Map<String, String> body) {
-        String email = body.get("email");
+    public ResponseEntity<?> checkEmail(@RequestBody(required = false) Map<String, String> body) {
+        String email = body != null ? body.get("email") : null;
         if (email == null || email.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Email is required."));
         }
-        boolean exists = userService.findByEmail(email.trim().toLowerCase()).isPresent();
-        return ResponseEntity.ok(Map.of("success", true, "exists", exists, "email", email.trim().toLowerCase()));
+        String cleanEmail = email.trim().toLowerCase();
+        boolean exists = userService.findByEmail(cleanEmail).isPresent();
+        return ResponseEntity.ok(Map.of("success", true, "exists", exists, "email", cleanEmail));
     }
 
     /**
@@ -246,10 +247,13 @@ public class AuthRestController {
      * Updates user's fullName, department, and phone number in MongoDB with strict validation.
      */
     @PutMapping("/profile")
-    public ResponseEntity<?> updateProfile(@RequestBody Map<String, String> body,
+    public ResponseEntity<?> updateProfile(@RequestBody(required = false) Map<String, String> body,
                                            @RequestHeader(value = "Authorization", required = false) String authHeader) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("success", false, "error", "Not authenticated."));
+        }
+        if (body == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Profile update data is required."));
         }
         try {
             String token = authHeader.substring(7);
@@ -317,13 +321,14 @@ public class AuthRestController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("success", false, "error", "Missing token"));
         }
         try {
-            String token = authHeader.substring(7);
+            String token = authHeader.substring(7).trim();
             String email = jwtUtil.extractEmail(token);
             User user = userService.findByEmail(email).orElse(null);
-            if (user == null || user.getAccountStatus().name().equals("SUSPENDED")) {
+            if (user == null || (user.getAccountStatus() != null && "SUSPENDED".equals(user.getAccountStatus().name()))) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("success", false, "error", "User inactive or not found"));
             }
-            String newToken = jwtUtil.generateToken(user.getEmail(), user.getRole().name(), user.getId());
+            String roleName = user.getRole() != null ? user.getRole().name() : "PARTICIPANT";
+            String newToken = jwtUtil.generateToken(user.getEmail(), roleName, user.getId());
             return ResponseEntity.ok(buildAuthResponse(newToken, user));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("success", false, "error", "Invalid token"));
@@ -421,7 +426,7 @@ public class AuthRestController {
 
         Optional<User> userOpt = (email != null && !email.isBlank())
             ? userService.findByEmail(email.trim().toLowerCase())
-            : userRepository.findAll().stream().filter(u -> token.equals(u.getResetPasswordToken())).findFirst();
+            : userRepository.findByResetPasswordToken(token.trim());
 
         if (userOpt.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid or expired reset token."));
@@ -470,7 +475,7 @@ public class AuthRestController {
 
         Optional<User> userOpt = (email != null && !email.isBlank())
             ? userService.findByEmail(email.trim().toLowerCase())
-            : userRepository.findAll().stream().filter(u -> token.equals(u.getResetPasswordToken())).findFirst();
+            : userRepository.findByResetPasswordToken(token.trim());
 
         if (userOpt.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid or expired reset link."));

@@ -125,7 +125,7 @@ public class RegistrationService {
         }
 
         // Only the participant or super admin can cancel
-        if (currentUser.getRole() != UserRole.SUPER_ADMIN && !reg.getParticipantId().equals(currentUser.getId())) {
+        if (currentUser.getRole() != UserRole.SUPER_ADMIN && (reg.getParticipantId() == null || !reg.getParticipantId().equals(currentUser.getId()))) {
             throw new SecurityException("Access denied: You cannot cancel another user's registration.");
         }
 
@@ -203,8 +203,9 @@ public class RegistrationService {
 
         // 4. Organizer Ownership Check: Ticket must belong to a workshop conducted by this organizer (or super admin)
         if (organizer != null && organizer.getRole() != UserRole.SUPER_ADMIN) {
-            boolean isOwner = organizer.getId().equals(workshop.getOrganizerId()) ||
-                    (workshop.getOrganizerNameSnapshot() != null && organizer.getFullName().equalsIgnoreCase(workshop.getOrganizerNameSnapshot()));
+            String orgName = organizer.getFullName();
+            boolean isOwner = (organizer.getId() != null && organizer.getId().equals(workshop.getOrganizerId())) ||
+                    (orgName != null && workshop.getOrganizerNameSnapshot() != null && orgName.equalsIgnoreCase(workshop.getOrganizerNameSnapshot()));
             if (!isOwner) {
                 throw new SecurityException("Unauthorized: Workshop '" + workshop.getTitle() +
                         "' is conducted by " + workshop.getOrganizerNameSnapshot() + ", not by your organizer account.");

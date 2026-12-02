@@ -3,6 +3,7 @@ package com.workshophub.config;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -19,19 +20,29 @@ public class JwtUtil {
     @Value("${jwt.secret:}")
     private String secret;
 
+    private SecretKey cachedKey;
+
     private static final long EXPIRY_MS = 7 * 24 * 60 * 60 * 1000L; // 7 days
 
-    private SecretKey getKey() {
+    @PostConstruct
+    public void init() {
         String effectiveSecret = (secret != null && secret.trim().length() >= 32)
                 ? secret.trim()
                 : "kaushalya-dev-local-only-jwt-secret-key-minimum-32-chars-ok!";
-        return Keys.hmacShaKeyFor(effectiveSecret.getBytes(StandardCharsets.UTF_8));
+        this.cachedKey = Keys.hmacShaKeyFor(effectiveSecret.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private SecretKey getKey() {
+        if (cachedKey == null) {
+            init();
+        }
+        return cachedKey;
     }
 
     public String generateToken(String email, String role, String userId) {
         return Jwts.builder()
                 .subject(email)
-                .claim("role", role)
+                .claim("role", role != null ? role : "PARTICIPANT")
                 .claim("userId", userId)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + EXPIRY_MS))

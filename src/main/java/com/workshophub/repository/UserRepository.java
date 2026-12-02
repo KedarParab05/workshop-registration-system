@@ -15,7 +15,9 @@ public interface UserRepository extends MongoRepository<User, String> {
 
     boolean existsByEmailIgnoreCase(String email);
 
-    List<UserRole> countByRole(UserRole role);
+    long countByRole(UserRole role);
 
     List<User> findByRole(UserRole role);
+
+    Optional<User> findByResetPasswordToken(String resetPasswordToken);
 }

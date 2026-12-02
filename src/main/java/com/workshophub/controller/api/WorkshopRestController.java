@@ -114,9 +114,12 @@ public class WorkshopRestController {
      * Creates a new workshop in MongoDB (Organizer/Admin only).
      */
     @PostMapping
-    public ResponseEntity<?> createWorkshop(@RequestBody Workshop workshop,
+    public ResponseEntity<?> createWorkshop(@RequestBody(required = false) Workshop workshop,
                                             @RequestHeader(value = "Authorization", required = false) String authHeader,
                                             Principal principal) {
+        if (workshop == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Workshop payload is required."));
+        }
         User user = getAuthenticatedUser(principal, workshop.getOrganizerId(), authHeader);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -144,9 +147,12 @@ public class WorkshopRestController {
      */
     @PutMapping("/{id}")
     public ResponseEntity<?> updateWorkshop(@PathVariable("id") String id,
-                                            @RequestBody Workshop updatedData,
+                                            @RequestBody(required = false) Workshop updatedData,
                                             @RequestHeader(value = "Authorization", required = false) String authHeader,
                                             Principal principal) {
+        if (updatedData == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Workshop update payload is required."));
+        }
         User user = getAuthenticatedUser(principal, updatedData.getOrganizerId(), authHeader);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -207,7 +213,7 @@ public class WorkshopRestController {
         }
 
         return workshopService.findById(id).map(ws -> {
-            if (user.getRole() != UserRole.SUPER_ADMIN && !user.getId().equals(ws.getOrganizerId())) {
+            if (user.getRole() != UserRole.SUPER_ADMIN && (ws.getOrganizerId() == null || !user.getId().equals(ws.getOrganizerId()))) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN)
                         .body(Map.of("success", false, "error", "Permission denied."));
             }
