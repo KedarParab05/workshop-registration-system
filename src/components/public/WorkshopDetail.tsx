@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { calculateSeats, canRegister } from '../../utils/workshopRules';
+import { calculateSeats, canRegister, isWorkshopPaid } from '../../utils/workshopRules';
 import {
   Calendar,
   Clock,
@@ -92,7 +92,7 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
     : null;
 
   const registrationCheck = canRegister(workshop, currentUser, registrations);
-  const isPaid = workshop.pricingType === 'PAID' && (workshop.price ?? 0) > 0;
+  const isPaid = isWorkshopPaid(workshop);
 
   const destinationQuery = encodeURIComponent(
     workshop.venueAddress || `${workshop.venue}`
@@ -112,7 +112,7 @@ export const WorkshopDetail: React.FC<WorkshopDetailProps> = ({ onOpenAuth }) =>
 
   const handleRegisterConfirm = async () => {
     setShowConfirmModal(false);
-    if (workshop.pricingType === 'PAID' && (workshop.price || 0) > 0) {
+    if (isWorkshopPaid(workshop)) {
       setShowPaymentModal(true);
     } else {
       setIsRegistering(true);

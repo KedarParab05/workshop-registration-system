@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { calculateSeats } from '../../utils/workshopRules';
+import { calculateSeats, isWorkshopPaid } from '../../utils/workshopRules';
 import { normalizeBannerUrl } from '../../data/seedData';
 import {
   Search,
@@ -229,7 +229,7 @@ export const WorkshopList: React.FC = () => {
                   <div className="absolute top-3 left-3 bg-[#FFD6B0] text-[#101D32] border border-[#101D32] text-[10px] font-heading font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md shadow-[2px_2px_0px_0px_#101D32] shrink-0 whitespace-nowrap">
                     {workshop.category}
                   </div>
-                  {workshop.pricingType === 'PAID' && (workshop.price ?? 0) > 0 ? (
+                  {isWorkshopPaid(workshop) ? (
                     <div className="absolute top-3 right-3 text-[11px] font-mono font-extrabold px-2.5 py-1 rounded-md shadow-[2px_2px_0px_0px_#101D32] shrink-0 whitespace-nowrap bg-[#F4511E] text-white border border-[#101D32]">
                       ₹{workshop.price}
                     </div>

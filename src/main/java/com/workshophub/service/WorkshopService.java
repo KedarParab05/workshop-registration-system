@@ -120,10 +120,20 @@ public class WorkshopService {
                 + " because " + confirmedAttendees + " participants have already registered.");
         }
 
-        // Pricing policy: If organizer sets workshop to FREE, ensure price is 0.0
-        if (updatedData.getPricingType() == PricingType.FREE || (updatedData.getPrice() != null && updatedData.getPrice() == 0.0)) {
-            updatedData.setPricingType(PricingType.FREE);
-            updatedData.setPrice(0.0);
+        // Strict pricing policy:
+        // FREE => price is 0.0 and paid credentials cleared; PAID => positive fee required.
+        if (updatedData.getPricingType() == PricingType.FREE) {
+            existing.setPricingType(PricingType.FREE);
+            existing.setPrice(0.0);
+            existing.setPayeeVpa(null);
+            existing.setPayeeName(null);
+            existing.setRazorpayKeyId(null);
+        } else {
+            existing.setPricingType(PricingType.PAID);
+            existing.setPrice(updatedData.getPrice());
+            existing.setPayeeVpa(updatedData.getPayeeVpa());
+            existing.setPayeeName(updatedData.getPayeeName());
+            existing.setRazorpayKeyId(updatedData.getRazorpayKeyId());
         }
 
         existing.setTitle(updatedData.getTitle());
@@ -148,12 +158,7 @@ public class WorkshopService {
         existing.setRegistrationDeadline(updatedData.getRegistrationDeadline());
         existing.setLearningOutcomes(updatedData.getLearningOutcomes());
         existing.setStatus(updatedData.getStatus());
-        existing.setPricingType(updatedData.getPricingType());
-        existing.setPrice(updatedData.getPrice());
         existing.setCurrency(updatedData.getCurrency() != null ? updatedData.getCurrency() : "INR");
-        existing.setPayeeVpa(updatedData.getPayeeVpa());
-        existing.setPayeeName(updatedData.getPayeeName());
-        existing.setRazorpayKeyId(updatedData.getRazorpayKeyId());
         existing.setPricingUpdatedAt(LocalDateTime.now());
         existing.setPricingUpdatedBy(currentUser.getFullName());
         existing.setUpdatedAt(LocalDateTime.now());
@@ -207,18 +212,31 @@ public class WorkshopService {
             }
         }
 
-        // Pricing Validation: Support both FREE and PAID workshops
-        if (workshop.getPricingType() == PricingType.FREE || (workshop.getPrice() != null && workshop.getPrice() == 0.0)) {
+        // Strict Pricing Validation:
+        // - FREE => price must be 0.0 (reject positive fee; clear paid credentials)
+        // - PAID => price must be strictly > 0.0 (never silently assign a default paid price)
+        PricingType requestedType = workshop.getPricingType();
+        Double requestedPrice = workshop.getPrice();
+
+        if (requestedType == PricingType.FREE) {
+            if (requestedPrice != null && requestedPrice > 0.0) {
+                throw new IllegalArgumentException("A free workshop must have a registration fee of ₹0.");
+            }
             workshop.setPricingType(PricingType.FREE);
             workshop.setPrice(0.0);
-        } else {
+            workshop.setPayeeVpa(null);
+            workshop.setPayeeName(null);
+            workshop.setRazorpayKeyId(null);
+        } else if (requestedType == PricingType.PAID) {
+            if (requestedPrice == null || Double.isNaN(requestedPrice) || Double.isInfinite(requestedPrice) || requestedPrice <= 0.0) {
+                throw new IllegalArgumentException("A paid workshop must have a registration fee greater than ₹0.");
+            }
+            if (requestedPrice > 100000.0) {
+                throw new IllegalArgumentException("Registration fee cannot exceed ₹1,00,000.");
+            }
             workshop.setPricingType(PricingType.PAID);
-            if (workshop.getPrice() == null || workshop.getPrice() <= 0) {
-                workshop.setPrice(199.0);
-            }
-            if (Double.isNaN(workshop.getPrice()) || Double.isInfinite(workshop.getPrice())) {
-                throw new IllegalArgumentException("Invalid price specified.");
-            }
+        } else {
+            throw new IllegalArgumentException("Invalid workshop pricing type. Must be FREE or PAID.");
         }
     }
 }

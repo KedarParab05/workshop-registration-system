@@ -7,6 +7,13 @@ export interface SeatsInfo {
 }
 
 /**
+ * Centralized pricing check: a workshop requires payment only when pricingType is PAID and price > 0.
+ */
+export function isWorkshopPaid(workshop: Pick<Workshop, 'pricingType' | 'price'>): boolean {
+  return workshop.pricingType === 'PAID' && Number(workshop.price ?? 0) > 0;
+}
+
+/**
  * Calculates current active seat counts from registrations.
  * Both CONFIRMED and ATTENDED registrations consume capacity.
  * Only CANCELLED registrations release seats.

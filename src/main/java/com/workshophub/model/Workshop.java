@@ -157,6 +157,10 @@ public class Workshop {
     public Double getPrice() { return price != null ? price : 0.0; }
     public void setPrice(Double price) { this.price = price; }
 
+    public boolean isPaymentRequired() {
+        return getPricingType() == PricingType.PAID && getPrice() > 0.0;
+    }
+
     public String getCurrency() { return currency != null ? currency : "INR"; }
     public void setCurrency(String currency) { this.currency = currency; }
 

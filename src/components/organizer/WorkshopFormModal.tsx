@@ -277,11 +277,12 @@ export const WorkshopFormModal: React.FC<WorkshopFormModalProps> = ({
     setErrors({});
     setIsSubmitting(true);
 
-    const isFree = formData.pricingType === 'FREE' || Number(formData.price) === 0;
+    const isFree = formData.pricingType === 'FREE';
     const submissionData: WorkshopFormData = {
       ...formData,
       pricingType: isFree ? 'FREE' : 'PAID',
       price: isFree ? 0 : (Number(formData.price) || 0),
+      razorpayKeyId: isFree ? '' : (formData.razorpayKeyId || ''),
     };
 
     try {
@@ -897,7 +898,14 @@ export const WorkshopFormModal: React.FC<WorkshopFormModalProps> = ({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setFormData({ ...formData, pricingType: 'FREE', price: 0 })}
+                  onClick={() => {
+                    setFormData({ ...formData, pricingType: 'FREE', price: 0, razorpayKeyId: '' });
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.price;
+                      return next;
+                    });
+                  }}
                   className={`flex-1 py-3 rounded-xl text-xs font-heading font-extrabold border-2 border-[#101D32] transition-all cursor-pointer ${
                     formData.pricingType === 'FREE'
                       ? 'bg-[#F4511E] text-white shadow-[3px_3px_0px_0px_#101D32]'
@@ -908,7 +916,7 @@ export const WorkshopFormModal: React.FC<WorkshopFormModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFormData({ ...formData, pricingType: 'PAID', price: formData.price > 0 ? formData.price : 199 })}
+                  onClick={() => setFormData({ ...formData, pricingType: 'PAID', price: formData.price > 0 ? formData.price : 0 })}
                   className={`flex-1 py-3 rounded-xl text-xs font-heading font-extrabold border-2 border-[#101D32] transition-all cursor-pointer ${
                     formData.pricingType === 'PAID'
                       ? 'bg-[#F4511E] text-white shadow-[3px_3px_0px_0px_#101D32]'

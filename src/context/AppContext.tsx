@@ -18,6 +18,7 @@ import {
 import {
   validateWorkshopInput,
   calculateSeats,
+  isWorkshopPaid,
 } from '../utils/workshopRules';
 import { apiFetch, saveToken, clearToken, getToken } from '../utils/api';
 import { loadRazorpayScript } from '../utils/razorpay';
@@ -1154,7 +1155,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .filter(Boolean)
       : ['Core conceptual understanding', 'Practical application'];
 
-    const isFree = data.pricingType === 'FREE' || Number(data.price) === 0;
+    const isFree = data.pricingType === 'FREE';
     const finalPricingType: 'FREE' | 'PAID' = isFree ? 'FREE' : 'PAID';
     const finalPrice = isFree ? 0 : (Number(data.price) || 0);
 
@@ -1182,7 +1183,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pricingType: finalPricingType,
       price: finalPrice,
       currency: data.currency || 'INR',
-      razorpayKeyId: data.razorpayKeyId?.trim() || '',
+      razorpayKeyId: isFree ? '' : (data.razorpayKeyId?.trim() || ''),
       organizerId: currentUser?.id,
     };
 
@@ -1306,10 +1307,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       registrationDeadline: data.registrationDeadline || data.date,
       learningOutcomes: outcomes,
       status: data.status || 'PUBLISHED',
-      pricingType: data.pricingType === 'FREE' ? 'FREE' : (data.pricingType === 'PAID' ? 'PAID' : (existing.pricingType || 'FREE')),
+      pricingType: (data.pricingType === 'FREE' ? 'FREE' : (data.pricingType === 'PAID' ? 'PAID' : (existing.pricingType || 'FREE'))) as 'FREE' | 'PAID',
       price: data.pricingType === 'FREE' ? 0 : (data.pricingType === 'PAID' ? (Number(data.price) || 0) : Number(existing.price || 0)),
       currency: data.currency || existing.currency || 'INR',
-      razorpayKeyId: data.razorpayKeyId !== undefined ? data.razorpayKeyId.trim() : (existing.razorpayKeyId || ''),
+      razorpayKeyId: data.pricingType === 'FREE' ? '' : (data.razorpayKeyId !== undefined ? data.razorpayKeyId.trim() : (existing.razorpayKeyId || '')),
       organizerId: existing.organizerId || currentUser?.id,
     };
 
@@ -1370,7 +1371,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, errors: { general: errMsg } };
       }
 
-      applyLocalUpdate();
+      const savedWorkshop: Workshop = resData.workshop || updatedWorkshop;
+      try {
+        const creds = JSON.parse(localStorage.getItem('wh_workshop_creds') || '{}');
+        creds[id] = {
+          razorpayKeyId: payload.pricingType === 'FREE' ? '' : payload.razorpayKeyId,
+        };
+        localStorage.setItem('wh_workshop_creds', JSON.stringify(creds));
+      } catch {}
+
+      setWorkshops((prev) => {
+        const next = prev.map((w) => (w.id === id ? savedWorkshop : w));
+        try { localStorage.setItem('wh_workshops', JSON.stringify(next)); } catch {}
+        return next;
+      });
       showAlert(`Workshop "${payload.title}" updated successfully!`, 'success');
       await refreshData(true);
       return { success: true };
@@ -1443,7 +1457,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // ─────────────────────────────────────────────────────────────
     // PAID WORKSHOP FLOW: Razorpay Test Mode Checkout
     // ─────────────────────────────────────────────────────────────
-    if (workshop.pricingType === 'PAID' && (workshop.price ?? 0) > 0) {
+    if (isWorkshopPaid(workshop)) {
       try {
         // Step 1: Create checkout order on backend
         let orderRes = await apiFetch('/api/payments/create-order', {
