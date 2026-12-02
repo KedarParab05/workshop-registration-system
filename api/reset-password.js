@@ -60,7 +60,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: 'This password reset link has expired. Please request a new one.' });
     }
 
-    // Hash new password using standard bcrypt with 10 salt rounds (compatible with Spring Security BCryptPasswordEncoder)
+    // Hash new password using standard bcrypt (compatible with Spring Security BCryptPasswordEncoder)
     const salt = bcrypt.genSaltSync(10);
     const hashedPassword = bcrypt.hashSync(newPassword, salt);
 
@@ -68,6 +68,7 @@ export default async function handler(req, res) {
       { _id: user._id },
       {
         $set: {
+          passwordHash: hashedPassword,
           password: hashedPassword,
           updatedAt: new Date()
         },
